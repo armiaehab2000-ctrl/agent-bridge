@@ -1,0 +1,12 @@
+node_modules/
+.DS_Store
+test/temp_workspace/
+AGENT_RULES.md
+agent.mcp.json
+CLAUDE.md
+AGENTS.md
+GEMINI.md
+.cursorrules
+.windsurfrules
+.clinerules
+.mcp.json
