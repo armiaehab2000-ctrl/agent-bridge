@@ -1,72 +1,28 @@
-# Agent-Bridge CLI
+# Agent-Bridge CLI (`@bigborees/agent-bridge-cli`)
 
-[![Tests](https://github.com/armiaehab2000-ctrl/agent-bridge/actions/workflows/test.yml/badge.svg)](https://github.com/armiaehab2000-ctrl/agent-bridge/actions/workflows/test.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D18.0.0-green.svg)](https://nodejs.org/)
+**Agent-Bridge** is a lightweight command-line tool designed to unify AI coding assistant instructions and Model Context Protocol (MCP) configurations across multi-agent development workflows. It keeps a single source of truth (`AGENT_RULES.md` and `agent.mcp.json`) synchronized across providers while protecting local manual edits and guarding against configuration drift, policy conflicts, and leaked secrets.
 
-**Agent-Bridge** is a zero-dependency Node.js CLI tool that compiles a single master rule file (`AGENT_RULES.md`) and MCP configuration (`agent.mcp.json`) into provider-tailored configurations for **Claude Code**, **OpenAI Codex**, **Google Gemini CLI**, **Cursor**, **Windsurf**, **Cline**, and **Ollama**.
+## What's New in `v2.1.1`
+- **Automated `drift` & `--strict` Guard Coverage:** Added end-to-end automated tests (`Test 6`) in `test/run-test.js` verifying drift detection, dependency policy conflict checks, secret scanning, and strict-mode exit code `1` on violations.
+- **Verified Cross-Command Lifecycle:** Validated `init`, `sync`, `doctor`, `import`, and `drift --strict` across isolated Windows/PowerShell and `npx` environments without regressions.
 
-## Key Features
+## Core Capabilities
+- **Centralized Rules & Provider Compilation (`init`, `sync`, `import`):** Maintains `AGENT_RULES.md` and compiles tailored instruction files (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`) alongside `.mcp.json`.
+- **Manual Edit Protection:** Safeguards hand-edited target files by default during `sync`, requiring explicit `--force` to overwrite.
+- **Environment Diagnostics (`doctor`):** Checks Node.js runtime, master configuration files, detected API key environment variables, and installed AI CLIs.
+- **Drift, Conflict & Secret Guard (`drift` / `drift --strict`):** Detects drifted target files, conflicting rules, duplicate/invalid MCP entries, and potential secrets, exiting with status code `1` in `--strict` mode when issues are found.
 
-- **Single Source of Truth:** Write project rules once in `AGENT_RULES.md` and sync to `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.cursorrules`, `.windsurfrules`, and `.clinerules`.
-- **Universal MCP Sync:** Define MCP servers once in `agent.mcp.json` and generate a clean `.mcp.json`.
-- **Provider-Specific Rule Compilation:** Use conditional blocks (`<!-- @only: claude --> ... <!-- @end -->`) so each AI assistant receives only the instructions meant for it.
-- **Reverse Rule Import (`import`):** Import existing `CLAUDE.md`, `AGENTS.md`, or `.cursorrules` into `AGENT_RULES.md` in one command.
-- **Manual Edit Protection:** Automatically skips manually edited files unless `--force` is passed.
-- **Environment Diagnostics (`doctor`):** Verify Node.js, master configs, API key environment variables, and installed AI CLIs (`claude`, `codex`, `gemini`, `ollama`).
-- **Zero Dependencies:** Fast, lightweight, and secure—built purely on native Node.js modules.
-
-## Installation
+## Quick Start
 
 ```bash
-git clone https://github.com/armiaehab2000-ctrl/agent-bridge.git
-cd agent-bridge
-npm link
+npx @bigborees/agent-bridge-cli init
+npx @bigborees/agent-bridge-cli sync
+npx @bigborees/agent-bridge-cli doctor
+npx @bigborees/agent-bridge-cli drift --strict
 ```
 
-## Commands
-
-- `agent-bridge init` — Create `AGENT_RULES.md` and `agent.mcp.json`
-- `agent-bridge import` — Import existing `CLAUDE.md` / `AGENTS.md` / `.cursorrules`
-- `agent-bridge sync [--force]` — Compile and sync tailored rules across all AI tools
-- `agent-bridge doctor` — Diagnose API keys, MCP setup, and installed AI CLIs
-
-## Conditional Compilation Example
-
-```markdown
-# Universal Project Rules
-- Write clean, modular, and well-tested code.
-
-<!-- @only: claude -->
-- Prefer native MCP filesystem tools when inspecting files.
-<!-- @end -->
-
-<!-- @only: codex -->
-- Run test suites after applying multi-file patches.
-<!-- @end -->
-
-<!-- @only: gemini -->
-- Outline architectural changes before modifying core modules.
-<!-- @end -->
-```
-
-## Running Tests
+## Testing
 
 ```bash
 npm test
 ```
-
-## License
-
-MIT © [Bigborees](https://github.com/armiaehab2000-ctrl)
-
-## Drift & Rule Guard (`v2.1.0`)
-
-Validate rule alignment across synced files, detect conflicting policy directives, and scan for exposed secrets before AI deployment:
-
-```bash
-agent-bridge drift
-agent-bridge drift --strict
-```
-
-- **Rule drift check:** Compares target rule files against `AGENT_RULES.md` and checks MCP config consistency.
-- **Conflict detection:** Flags contradictory directives (such as conflicting dependency or file-edit policies).
-- **Secret scanning:** Detects hardcoded keys or high-entropy secret assignments, returning exit code `1` when issues or secrets are found in `--strict` mode.
