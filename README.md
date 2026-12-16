@@ -57,3 +57,16 @@ npm test
 ## License
 
 MIT © [Bigborees](https://github.com/armiaehab2000-ctrl)
+
+## Drift & Rule Guard (`v2.1.0`)
+
+Validate rule alignment across synced files, detect conflicting policy directives, and scan for exposed secrets before AI deployment:
+
+```bash
+agent-bridge drift
+agent-bridge drift --strict
+```
+
+- **Rule drift check:** Compares target rule files against `AGENT_RULES.md` and checks MCP config consistency.
+- **Conflict detection:** Flags contradictory directives (such as conflicting dependency or file-edit policies).
+- **Secret scanning:** Detects hardcoded keys or high-entropy secret assignments, returning exit code `1` when issues or secrets are found in `--strict` mode.
