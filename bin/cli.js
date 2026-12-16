@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+const crypto = require("crypto");
+
 
 const fs = require('fs');
 const path = require('path');
@@ -173,18 +175,163 @@ switch (command) {
   case 'sync':
     sync(forceFlag);
     break;
+  case "drift":
+    cmdDrift();
+    break;
   case 'doctor':
     doctor();
     break;
   default:
     console.log(`
-Agent-Bridge CLI v2.0.0
+Agent-Bridge CLI v2.1.0
 Smart rule compiler, MCP sync & AI environment diagnostics.
 
 Usage:
   agent-bridge init            Create master AGENT_RULES.md & agent.mcp.json
   agent-bridge import          Import existing CLAUDE.md / AGENTS.md / .cursorrules
   agent-bridge sync [--force]  Compile & sync tailored rules to all AI tools
+  agent-bridge drift [--strict]  Detect rule drift, conflicting directives & secrets
   agent-bridge doctor          Diagnose API keys, MCP setup & installed AI CLIs
     `);
+}
+
+function abSha256(text) {
+  return crypto.createHash("sha256").update(text).digest("hex");
+}
+
+function abReadIfExists(p) {
+  if (!fs.existsSync(p)) return null;
+  return fs.readFileSync(p, "utf8");
+}
+
+function abDetectConflicts(text) {
+  const conflicts = [];
+  const lower = text.toLowerCase();
+
+  const forbidsDeps = lower.includes("no external dependencies") ||
+    lower.includes("zero dependencies") ||
+    lower.includes("do not add packages") ||
+    lower.includes("without external libraries");
+
+  const requestsDeps = lower.includes("install new packages") ||
+    lower.includes("install external packages") ||
+    lower.includes("install packages") ||
+    lower.includes("install dependencies") ||
+    lower.includes("add npm package") ||
+    lower.includes("use external libraries");
+
+  if (forbidsDeps && requestsDeps) {
+    conflicts.push("Conflicting dependency policy: rules both forbid and request adding external dependencies.");
+  }
+
+  const readOnly = lower.includes("read-only") ||
+    lower.includes("do not modify files") ||
+    lower.includes("never edit files");
+
+  const allowEdits = lower.includes("edit files directly") ||
+    lower.includes("write changes to disk") ||
+    lower.includes("modify source files");
+
+  if (readOnly && allowEdits) {
+    conflicts.push("Conflicting file-edit policy: rules contain both read-only and direct-edit directives.");
+  }
+
+  if (lower.includes("always use typescript") && lower.includes("plain javascript only")) {
+    conflicts.push("Conflicting language directive: both TypeScript and plain JavaScript only are specified.");
+  }
+
+  return conflicts;
+}
+
+function abDetectSecrets(text) {
+  const findings = [];
+  const patterns = [
+    { label: "Bearer token", regex: /\bBearer\s+[A-Za-z0-9\-._~+/]+=*/ },
+    { label: "Private key block", regex: /-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----/ },
+    { label: "High-entropy API key assignment", regex: /\b(OPENAI_API_KEY|ANTHROPIC_API_KEY|GEMINI_API_KEY|NPM_TOKEN)\s*[:=]\s*["''']?[A-Za-z0-9_\-]{16,}["''']?/i }
+  ];
+
+  for (const p of patterns) {
+    if (p.regex.test(text)) {
+      findings.push("Potential secret detected (" + p.label + ").");
+    }
+  }
+  return findings;
+}
+
+function cmdDrift() {
+  const cwd = process.cwd();
+  const strict = process.argv.includes("--strict");
+  const masterRaw = abReadIfExists(path.join(cwd, "AGENT_RULES.md"));
+  const mcpRaw = abReadIfExists(path.join(cwd, "agent.mcp.json"));
+
+  if (masterRaw === null && mcpRaw === null) {
+    console.log("No AGENT_RULES.md or agent.mcp.json found. Run `agent-bridge init` first.");
+    return;
+  }
+
+  const drifts = [];
+  const conflicts = [];
+  const secrets = [];
+
+  if (masterRaw !== null) {
+    const normMaster = masterRaw.replace(/\r\n/g, "\n");
+    const sharedLines = normMaster
+      .split("\n")
+      .map((l) => l.replace(/^[-*+]\s+/, "").trim())
+      .filter((l) => l.length > 5 && !l.startsWith("#") && !l.startsWith("<!--") && !l.startsWith("---"));
+
+    for (const target of ["CLAUDE.md", "AGENTS.md", ".cursorrules"]) {
+      const current = abReadIfExists(path.join(cwd, target));
+      if (current === null) {
+        drifts.push("Missing target file: " + target);
+      } else {
+        const normCurrent = current.replace(/\r\n/g, "\n");
+        const matched = sharedLines.filter((line) => normCurrent.includes(line)).length;
+        const ratio = sharedLines.length === 0 ? 1 : matched / sharedLines.length;
+        if (ratio < 0.5) {
+          drifts.push("Drifted target file: " + target + " does not match AGENT_RULES.md");
+        }
+      }
+    }
+    conflicts.push(...abDetectConflicts(masterRaw));
+    secrets.push(...abDetectSecrets(masterRaw));
+  }
+
+  if (mcpRaw !== null) {
+    secrets.push(...abDetectSecrets(mcpRaw));
+    try {
+      const parsed = JSON.parse(mcpRaw);
+      const servers = parsed && typeof parsed.mcpServers === "object" && parsed.mcpServers !== null
+        ? Object.keys(parsed.mcpServers)
+        : [];
+      const seen = new Set();
+      for (const name of servers) {
+        const key = name.trim().toLowerCase();
+        if (!key) {
+          conflicts.push("MCP config contains an empty server name.");
+        } else if (seen.has(key)) {
+          conflicts.push("Duplicate MCP server name (case-insensitive): " + name);
+        }
+        seen.add(key);
+      }
+    } catch {
+      conflicts.push("Invalid JSON syntax in agent.mcp.json.");
+    }
+  }
+
+  console.log("Agent-Bridge Drift & Rule Guard");
+  console.log("--------------------------------");
+  console.log("Drift issues     : " + drifts.length);
+  console.log("Rule conflicts   : " + conflicts.length);
+  console.log("Secret findings  : " + secrets.length);
+  for (const d of drifts) console.log("  [DRIFT] " + d);
+  for (const c of conflicts) console.log("  [CONFLICT] " + c);
+  for (const s of secrets) console.log("  [SECRET] " + s);
+
+  if (drifts.length + conflicts.length + secrets.length === 0) {
+    console.log("\nAll rules and MCP configs are aligned and clean.");
+  } else if (strict) {
+    process.exitCode = 1;
+  }
 }
