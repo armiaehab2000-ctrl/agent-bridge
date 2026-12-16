@@ -9,7 +9,7 @@ fs.mkdirSync(testDir);
 
 const cliPath = path.resolve(__dirname, '../bin/cli.js');
 
-console.log('Running Agent-Bridge v2.0 Tests...');
+console.log('Running Agent-Bridge v2.1 Tests...');
 
 // 1. Test init
 execSync(`node "${cliPath}" init`, { cwd: testDir });
@@ -46,5 +46,30 @@ const docOut = execSync(`node "${cliPath}" doctor`, { cwd: testDir }).toString()
 assert(docOut.includes('Agent-Bridge Environment & AI Diagnostics'), 'doctor should run cleanly');
 console.log('[PASS] Test 5: Environment doctor');
 
+// 6. Test drift & --strict (aligned state + conflict/secret detection & exit code 1)
+execSync(`node "${cliPath}" sync --force`, { cwd: testDir });
+const cleanDriftOut = execSync(`node "${cliPath}" drift --strict`, { cwd: testDir }).toString();
+assert(cleanDriftOut.includes('Drift issues     : 0'), 'Expected 0 drift issues after sync');
+assert(cleanDriftOut.includes('All rules and MCP configs are aligned and clean.'), 'Expected clean alignment message');
+
+const rulesFilePath = path.join(testDir, 'AGENT_RULES.md');
+let updatedRules = fs.readFileSync(rulesFilePath, 'utf8');
+updatedRules += '\n- Zero dependencies and install new packages.\n- OPENAI_API_KEY=sk_live_test_1234567890abcdef\n';
+fs.writeFileSync(rulesFilePath, updatedRules, 'utf8');
+
+let exitedWithOne = false;
+let strictFailOut = '';
+try {
+  execSync(`node "${cliPath}" drift --strict`, { cwd: testDir, stdio: 'pipe' });
+} catch (err) {
+  exitedWithOne = err.status === 1;
+  strictFailOut = (err.stdout || '').toString();
+}
+
+assert(exitedWithOne, 'Expected `drift --strict` to exit with status code 1 when issues are found');
+assert(strictFailOut.includes('Rule conflicts   : 1'), 'Expected 1 rule conflict');
+assert(strictFailOut.includes('Secret findings  : 1'), 'Expected 1 secret finding');
+console.log('[PASS] Test 6: drift & --strict guard');
+
 fs.rmSync(testDir, { recursive: true, force: true });
-console.log('\nAll 5 v2.0 tests passed successfully!');
+console.log('\nAll 6 v2.1 tests passed successfully!');
